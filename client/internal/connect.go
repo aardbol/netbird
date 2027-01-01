@@ -87,6 +87,20 @@ type ConnectClient struct {
 
 	profileOwner        string
 	profileOwnerUnknown bool
+
+	androidEmbedHooks AndroidEmbedHooks
+}
+
+// AndroidEmbedHooks supplies Android dependencies to embed.Client's userspace
+// (netstack) run path.
+type AndroidEmbedHooks struct {
+	IFaceDiscover         stdnet.ExternalIFaceDiscover
+	NetworkChangeListener listener.NetworkChangeListener
+}
+
+// WithAndroidEmbedHooks injects Android embed hooks.
+func WithAndroidEmbedHooks(h AndroidEmbedHooks) ConnectClientOption {
+	return func(c *ConnectClient) { c.androidEmbedHooks = h }
 }
 
 // ConnectClientOption configures optional ConnectClient behavior.

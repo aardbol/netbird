@@ -64,6 +64,9 @@ type Client struct {
 	// inMemoryState is set when no StatePath was given in netstack mode,
 	// where the client changes nothing on the host that needs restoring.
 	inMemoryState bool
+
+	iFaceDiscover         IFaceDiscover
+	networkChangeListener NetworkChangeListener
 }
 
 // Options configures a new Client.
@@ -130,6 +133,12 @@ type Options struct {
 	NATExternalIPs []string
 	// Performance configures the tunnel's buffer pool cap and batch size.
 	Performance Performance
+	// IFaceDiscover supplies network interface descriptions for ICE candidates
+	// on platforms where Go's interface enumeration is restricted (e.g. Android).
+	IFaceDiscover IFaceDiscover
+	// NetworkChangeListener receives OS network change notifications when the
+	// host application can provide them (e.g. Android).
+	NetworkChangeListener NetworkChangeListener
 }
 
 // Performance configures the embedded client's tunnel memory/throughput knobs.
@@ -150,7 +159,9 @@ type Performance struct {
 	MaxBatchSize *uint32
 }
 
-// validateCredentials checks that exactly one credential type is provided
+// validateCredentials checks that at most one credential type is provided.
+// Zero credentials are allowed when ConfigPath is set, so a client can
+// start from a persisted session established via interactive SSO login.
 func (opts *Options) validateCredentials() error {
 	credentialsProvided := 0
 	if opts.SetupKey != "" {
@@ -163,8 +174,8 @@ func (opts *Options) validateCredentials() error {
 		credentialsProvided++
 	}
 
-	if credentialsProvided == 0 {
-		return fmt.Errorf("one of SetupKey, JWTToken, or PrivateKey must be provided")
+	if credentialsProvided == 0 && opts.ConfigPath == "" {
+		return fmt.Errorf("one of SetupKey, JWTToken, or PrivateKey must be provided when ConfigPath is empty")
 	}
 	if credentialsProvided > 1 {
 		return fmt.Errorf("only one of SetupKey, JWTToken, or PrivateKey can be specified")
@@ -282,7 +293,9 @@ func New(opts Options) (*Client, error) {
 		recorder:   peer.NewRecorder(config.ManagementURL.String()),
 		// Without a path the default would be the installed client's state
 		// file, which this client must neither read nor overwrite.
-		inMemoryState: opts.StatePath == "" && !opts.NoUserspace,
+		inMemoryState:         opts.StatePath == "" && !opts.NoUserspace,
+		iFaceDiscover:         opts.IFaceDiscover,
+		networkChangeListener: opts.NetworkChangeListener,
 	}, nil
 }
 
@@ -320,6 +333,12 @@ func (c *Client) Start(startCtx context.Context) error {
 	var connectOpts []internal.ConnectClientOption
 	if c.inMemoryState {
 		connectOpts = append(connectOpts, internal.WithInMemoryState())
+	}
+	if c.iFaceDiscover != nil || c.networkChangeListener != nil {
+		connectOpts = append(connectOpts, internal.WithAndroidEmbedHooks(internal.AndroidEmbedHooks{
+			IFaceDiscover:         c.iFaceDiscover,
+			NetworkChangeListener: c.networkChangeListener,
+		}))
 	}
 	client := internal.NewConnectClient(ctx, c.config, c.recorder, connectOpts...)
 	client.SetSyncResponsePersistence(true)
