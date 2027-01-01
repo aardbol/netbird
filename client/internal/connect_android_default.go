@@ -61,9 +61,17 @@ func init() {
 	// Applications that need P2P ICE or real DNS should replace this by
 	// setting androidRunOverride before calling Start().
 	androidRunOverride = func(c *ConnectClient, runningChan chan struct{}, logPath string) error {
+		var ifaceDiscover stdnet.ExternalIFaceDiscover = noopIFaceDiscover{}
+		if c.androidEmbedHooks.IFaceDiscover != nil {
+			ifaceDiscover = c.androidEmbedHooks.IFaceDiscover
+		}
+		var networkListener listener.NetworkChangeListener = noopNetworkChangeListener{}
+		if c.androidEmbedHooks.NetworkChangeListener != nil {
+			networkListener = c.androidEmbedHooks.NetworkChangeListener
+		}
 		return c.runOnAndroidEmbed(
-			noopIFaceDiscover{},
-			noopNetworkChangeListener{},
+			ifaceDiscover,
+			networkListener,
 			[]netip.AddrPort{},
 			noopDnsReadyListener{},
 			runningChan,

@@ -2968,6 +2968,21 @@ func (e *Engine) Address() (netip.Addr, error) {
 	return e.wgInterface.Address().IP, nil
 }
 
+// DNSInfo returns the in-tunnel DNS server address and its search domains.
+func (e *Engine) DNSInfo() (netip.Addr, []string, error) {
+	e.syncMsgMux.Lock()
+	srv := e.dnsServer
+	e.syncMsgMux.Unlock()
+	if srv == nil {
+		return netip.Addr{}, nil, errors.New("dns server not initialized")
+	}
+	ip := srv.DnsIP()
+	if !ip.IsValid() {
+		return netip.Addr{}, nil, errors.New("dns server address unavailable")
+	}
+	return ip, srv.SearchDomains(), nil
+}
+
 // SetCapture sets or clears packet capture on the WireGuard device.
 // On userspace WireGuard, it taps the FilteredDevice directly.
 // On kernel WireGuard (Linux), it falls back to AF_PACKET raw socket capture.
